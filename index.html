@@ -406,6 +406,22 @@ body {
 .ws-dot.ws-c2 { background: #6CBE6C; border-color: #6CBE6C; }
 .ws-dot.ws-c3 { background: #FFA040; border-color: #FFA040; }
 .ws-dot.ws-c4 { background: #9B85C4; border-color: #9B85C4; }
+.ws-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
+.ws-add-input {
+  flex: 1 1 240px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: 'Golos Text', sans-serif;
+  font-size: 13px;
+}
+.ws-add-input:focus { outline: none; border-color: var(--accent); }
+.ws-add .direct-campaign-tab:disabled { opacity: 0.6; cursor: default; }
+.ws-add-status { font-size: 12px; color: var(--muted); }
+.ws-add-status.ws-add-error { color: var(--red); }
+.ws-add-status.ws-add-ok { color: var(--green); }
 .direct-pivot-table td.vk-campaign { text-align: left; white-space: normal; min-width: 220px; }
 .vk-type { display: block; font-size: 11px; color: var(--muted); }
 .direct-pivot-table tr.vk-total td { font-weight: 500; background: var(--surface2); }
@@ -827,6 +843,12 @@ tr.row-own td { background: rgba(61,61,200,0.06) !important; }
         <tbody id="ws-body"></tbody>
       </table>
       <button class="show-more-btn" id="ws-show-more-btn" onclick="toggleWsShowAll()" style="display:none"></button>
+      <!-- Добавление фразы к отслеживанию: веб-приложение wordstat_updater.gs -->
+      <div class="ws-add" id="ws-add" style="display:none">
+        <input class="ws-add-input" id="ws-add-phrase" type="text" maxlength="100" placeholder="Новая фраза для отслеживания" onkeydown="if (event.key === 'Enter') wsAddPhrase()">
+        <button class="direct-campaign-tab active" id="ws-add-btn" onclick="wsAddPhrase()">Добавить</button>
+        <span class="ws-add-status" id="ws-add-status"></span>
+      </div>
     </div>
   </div>
 
@@ -1079,6 +1101,10 @@ const VK_SHEET_ID = '1UeeMXV3vlpiN9kMbuvaGQF4jOIUe-ADOYCLUiWYllrQ';
 // Вордстат: общая таблица на все бренды. Лист wordstat пишет wordstat_updater.gs
 // (Месяц | Группа | Запрос | Частота), группа — вкладка внутри блока
 const WORDSTAT_SHEET_ID = '10rkYmnCrMATEzz3tQDLpuQItgW-IxI9dqodTUkiCnFU';
+const WORDSTAT_TABS = ['динозубрик', 'здоровенок', 'садко'];
+// Адрес веб-приложения wordstat_updater.gs (doPost) — добавление фраз с дашборда.
+// Пусто — форма добавления скрыта
+const WORDSTAT_ADD_URL = '';
 let activeBrand = 0;
 let activeCenter = 'all'; // для брендов с центрами: 'all' (агрегат) или key центра
 
@@ -1784,11 +1810,14 @@ function normalizeWordstatRows(rows) {
   const pick = (r, names) => { const k = Object.keys(r).find(k => names.includes(normalizeHeader(k))); return k ? r[k] : ''; };
   return rows.map(r => ({
     date:  pick(r, ['месяц', 'date']),
-    group: normalizeHeader(pick(r, ['группа', 'group'])),
-    query: normalizeHeader(pick(r, ['запрос', 'query'])),
+    group: wsNormPhrase(pick(r, ['группа', 'group'])),
+    query: wsNormPhrase(pick(r, ['запрос', 'query'])),
     count: parseInt(String(pick(r, ['частота', 'count'])).replace(/\s/g, ''), 10) || 0,
   })).filter(r => r.group && r.query && rowMonth(r));
 }
+
+// Как в скрипте: нижний регистр, одиночные пробелы; ё не трогаем
+function wsNormPhrase(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
 
 function wsGroups() {
   const set = new Set(allData.wordstat.map(r => r.group));
@@ -1982,6 +2011,67 @@ function renderWordstat() {
   const more = document.getElementById('ws-show-more-btn');
   more.style.display = sorted.length > WS_TABLE_LIMIT ? '' : 'none';
   more.textContent = wsShowAll ? 'Свернуть' : `Показать все (${sorted.length})`;
+
+  renderWsAddForm(group);
+}
+
+// ── Добавление фразы к отслеживанию ──
+let wsAdding = false;
+
+function renderWsAddForm(group) {
+  const form = document.getElementById('ws-add');
+  if (!WORDSTAT_ADD_URL) { form.style.display = 'none'; return; }
+  form.style.display = '';
+  document.getElementById('ws-add-btn').textContent = 'Добавить в ' + wsCapitalize(group);
+}
+
+function wsAddStatus(text, kind) {
+  const el = document.getElementById('ws-add-status');
+  el.textContent = text;
+  el.className = 'ws-add-status' + (kind ? ' ws-add-' + kind : '');
+}
+
+async function wsAddPhrase() {
+  if (wsAdding) return;
+  const phraseEl = document.getElementById('ws-add-phrase');
+  const btn = document.getElementById('ws-add-btn');
+  const phrase = wsNormPhrase(phraseEl.value);
+  if (!phrase) { phraseEl.focus(); return; }
+  const group = wsGroupActive();
+
+  wsAdding = true;
+  btn.disabled = true;
+  wsAddStatus('Добавляем и выгружаем данные из Вордстата…');
+  try {
+    // text/plain без заголовков — «простой» запрос, Apps Script не умеет отвечать на CORS-preflight
+    const res = await fetch(WORDSTAT_ADD_URL, { method: 'POST', body: JSON.stringify({ group, phrase }) }).then(r => r.json());
+    if (!res.ok) {
+      wsAddStatus(res.error || 'Не удалось добавить', 'error');
+    } else {
+      phraseEl.value = '';
+      if (res.already) {
+        wsAddStatus(`«${phrase}» уже отслеживается`);
+      } else {
+        // Перечитываем лист и сразу показываем новую фразу на графике
+        const urls = WORDSTAT_TABS.map(tab => sheetUrl(WORDSTAT_SHEET_ID, tab));
+        urls.forEach(url => sheetCache.delete(url));
+        allData.wordstat = (await Promise.all(urls.map(url =>
+          fetchCSV(url).then(normalizeWordstatRows).catch(() => [])
+        ))).flat();
+        const list = wsSelected.get(group) || [];
+        if (!list.includes(phrase)) { list.push(phrase); if (list.length > WS_COLORS.length) list.shift(); }
+        wsSelected.set(group, list);
+        wsAddStatus(`«${phrase}» добавлена, данные с января 2025 загружены`, 'ok');
+      }
+    }
+  } catch (e) {
+    console.error(e);
+    wsAddStatus('Не удалось связаться со скриптом Вордстата', 'error');
+  } finally {
+    wsAdding = false;
+    btn.disabled = false;
+    renderWordstat();
+  }
 }
 
 function setVisitsPeriod(months, btn) {
@@ -3303,7 +3393,9 @@ async function loadActiveData(brandIdx, centerKey) {
     b.vkFollowersGid ? fetchCSV(sheetExportUrl(VK_SHEET_ID, b.vkFollowersGid)).then(vkFollowersByMonth).catch(() => new Map()) : new Map(),
   ]).then(([vk_monthly, vk_followers]) => ({ vk_monthly, vk_followers }));
   // Таблица общая — из кэша fetchCSV при переключении брендов не перекачивается
-  const wordstatP = fetchCSV(sheetUrl(WORDSTAT_SHEET_ID, 'wordstat')).then(normalizeWordstatRows).catch(() => []);
+  const wordstatP = Promise.all(WORDSTAT_TABS.map(tab =>
+    fetchCSV(sheetUrl(WORDSTAT_SHEET_ID, tab)).then(normalizeWordstatRows).catch(() => [])
+  )).then(parts => parts.flat());
 
   if (!b.centers) {
     const [set, direct_weekly, vk, wordstat] = await Promise.all([loadSheetSet(b.sheetId, SHEET_BASES, ''), directP, vkP, wordstatP]);
