@@ -1101,7 +1101,7 @@ const VK_SHEET_ID = '1UeeMXV3vlpiN9kMbuvaGQF4jOIUe-ADOYCLUiWYllrQ';
 // Вордстат: общая таблица на все бренды. Лист wordstat пишет wordstat_updater.gs
 // (Месяц | Группа | Запрос | Частота), группа — вкладка внутри блока
 const WORDSTAT_SHEET_ID = '10rkYmnCrMATEzz3tQDLpuQItgW-IxI9dqodTUkiCnFU';
-const WORDSTAT_TABS = ['динозубрик', 'здоровенок', 'садко'];
+const WORDSTAT_TABS = ['динозубрик', 'здоровенок', 'садко', 'лаборатория'];
 // Адрес веб-приложения wordstat_updater.gs (doPost) — добавление фраз с дашборда.
 // Пусто — форма добавления скрыта
 const WORDSTAT_ADD_URL = '';
@@ -1790,8 +1790,8 @@ function toggleAdsShowAll() {
 
 // ── ВОРДСТАТ ──────────────────────────────────────────────────
 // Группа запросов по умолчанию для бренда; остальные бренды — «садко»
-const WS_BRAND_GROUP = { 'Здоровенок': 'здоровенок', 'Дино': 'динозубрик' };
-const WS_GROUP_ORDER = ['садко', 'здоровенок', 'динозубрик'];
+const WS_BRAND_GROUP = { 'Здоровенок': 'здоровенок', 'Дино': 'динозубрик', 'КДЛ': 'лаборатория' };
+const WS_GROUP_ORDER = ['садко', 'здоровенок', 'динозубрик', 'лаборатория'];
 // Цвета линий — те же, что у классов .ws-c0….ws-c4 (точки в таблице)
 const WS_COLORS = ['#3d3dc8', '#FF3080', '#6CBE6C', '#FFA040', '#9B85C4'];
 const WS_TABLE_LIMIT = 15;
